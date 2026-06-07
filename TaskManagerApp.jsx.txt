@@ -1,0 +1,426 @@
+import { useState, useEffect, useRef } from "react";
+
+const PRIORITIES = ["High", "Medium", "Low"];
+const PC = {
+  High:   { bg: "#FF4757", dim: "#FF475722", text: "#FF4757", border: "#FF475755" },
+  Medium: { bg: "#FFA502", dim: "#FFA50222", text: "#e67e00", border: "#FFA50255" },
+  Low:    { bg: "#2ED573", dim: "#2ED57322", text: "#0d9e5a", border: "#2ED57355" },
+};
+
+function genId() { return Math.random().toString(36).slice(2, 10); }
+function formatDate(iso) {
+  if (!iso) return "No due date";
+  return new Date(iso + "T00:00:00").toLocaleDateString("en-US", { month:"short", day:"numeric", year:"numeric" });
+}
+function isOverdue(iso, completed) {
+  if (!iso || completed) return false;
+  const t = new Date(); t.setHours(0,0,0,0);
+  return new Date(iso + "T00:00:00") < t;
+}
+
+const SEED = [
+  { id:genId(), title:"Set up React Native project",  description:"Initialize Expo and install dependencies",       dueDate:"2026-05-10", priority:"High",   completed:false, createdAt:Date.now()-3600000 },
+  { id:genId(), title:"Design SQLite schema",          description:"Create tasks table with all required fields",   dueDate:"2026-05-14", priority:"Medium", completed:false, createdAt:Date.now()-7200000 },
+  { id:genId(), title:"Implement CRUD operations",     description:"Write insert, query, update, delete functions", dueDate:"2026-05-08", priority:"High",   completed:true,  createdAt:Date.now()-86400000 },
+  { id:genId(), title:"Build task list UI",            description:"FlatList with swipe-to-delete gestures",        dueDate:"2026-05-16", priority:"Medium", completed:false, createdAt:Date.now()-10000000 },
+  { id:genId(), title:"Add DateTimePicker",            description:"Integrate Expo DateTimePicker for due dates",   dueDate:"2026-05-18", priority:"Low",    completed:false, createdAt:Date.now()-20000000 },
+  { id:genId(), title:"Write unit tests",              description:"Test all DB operations and UI components",      dueDate:"2026-05-06", priority:"Low",    completed:true,  createdAt:Date.now()-172800000 },
+  { id:genId(), title:"Setup React Navigation",        description:"Configure stack and tab navigators",            dueDate:"2026-05-09", priority:"High",   completed:true,  createdAt:Date.now()-259200000 },
+];
+
+const iStyle = {
+  width:"100%", background:"#0d1120", border:"1.5px solid #2a3550", borderRadius:"10px",
+  color:"#e8eaf6", padding:"0.65rem 0.9rem", fontSize:"0.92rem", outline:"none",
+  fontFamily:"inherit", boxSizing:"border-box",
+};
+
+// ── Modal ──────────────────────────────────────────────────────────────────────
+function Modal({ open, onClose, children }) {
+  useEffect(() => { document.body.style.overflow = open ? "hidden" : ""; return () => { document.body.style.overflow = ""; }; }, [open]);
+  if (!open) return null;
+  return (
+    <div onClick={onClose} style={{ position:"fixed",inset:0,background:"rgba(5,9,20,0.82)",backdropFilter:"blur(6px)",zIndex:200,display:"flex",alignItems:"center",justifyContent:"center",padding:"1rem" }}>
+      <div onClick={e=>e.stopPropagation()} style={{ background:"#141926",border:"1px solid #2a3550",borderRadius:"20px",width:"100%",maxWidth:"460px",padding:"1.75rem",boxShadow:"0 30px 70px rgba(0,0,0,0.6)" }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// ── Task Form ──────────────────────────────────────────────────────────────────
+function TaskForm({ initial, onSave, onCancel }) {
+  const [title, setTitle]     = useState(initial?.title || "");
+  const [desc, setDesc]       = useState(initial?.description || "");
+  const [due, setDue]         = useState(initial?.dueDate || "");
+  const [pri, setPri]         = useState(initial?.priority || "Medium");
+  const ref = useRef();
+  useEffect(() => { ref.current?.focus(); }, []);
+  const submit = () => title.trim() && onSave({ title:title.trim(), description:desc.trim(), dueDate:due, priority:pri });
+  return (
+    <div>
+      <h2 style={{ color:"#c5ceff",fontFamily:"'Syne',sans-serif",fontWeight:800,fontSize:"1.25rem",marginBottom:"1.3rem" }}>{initial?"✏️ Edit Task":"➕ New Task"}</h2>
+      <div style={{ display:"flex",flexDirection:"column",gap:"0.85rem" }}>
+        <div>
+          <label style={{ color:"#5a7abf",fontSize:"0.7rem",fontWeight:700,letterSpacing:"0.1em",textTransform:"uppercase",display:"block",marginBottom:"0.3rem" }}>Title *</label>
+          <input ref={ref} value={title} onChange={e=>setTitle(e.target.value)} placeholder="Task title…" style={iStyle} onKeyDown={e=>e.key==="Enter"&&submit()} />
+        </div>
+        <div>
+          <label style={{ color:"#5a7abf",fontSize:"0.7rem",fontWeight:700,letterSpacing:"0.1em",textTransform:"uppercase",display:"block",marginBottom:"0.3rem" }}>Description</label>
+          <textarea value={desc} onChange={e=>setDesc(e.target.value)} placeholder="Optional description…" rows={3} style={{ ...iStyle,resize:"vertical",lineHeight:1.5 }} />
+        </div>
+        <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr",gap:"0.75rem" }}>
+          <div>
+            <label style={{ color:"#5a7abf",fontSize:"0.7rem",fontWeight:700,letterSpacing:"0.1em",textTransform:"uppercase",display:"block",marginBottom:"0.3rem" }}>Due Date</label>
+            <input type="date" value={due} onChange={e=>setDue(e.target.value)} style={{ ...iStyle,colorScheme:"dark" }} />
+          </div>
+          <div>
+            <label style={{ color:"#5a7abf",fontSize:"0.7rem",fontWeight:700,letterSpacing:"0.1em",textTransform:"uppercase",display:"block",marginBottom:"0.3rem" }}>Priority</label>
+            <select value={pri} onChange={e=>setPri(e.target.value)} style={{ ...iStyle,cursor:"pointer" }}>{PRIORITIES.map(p=><option key={p}>{p}</option>)}</select>
+          </div>
+        </div>
+        <div style={{ display:"flex",gap:"0.6rem",marginTop:"0.2rem" }}>
+          <button onClick={submit} style={{ flex:1,background:title.trim()?"linear-gradient(135deg,#4f6ef7,#7c3aed)":"#1a2540",color:title.trim()?"#fff":"#3a4d7a",border:"none",borderRadius:"11px",padding:"0.72rem",fontSize:"0.92rem",fontWeight:700,cursor:title.trim()?"pointer":"default",fontFamily:"'Syne',sans-serif" }}>{initial?"Save Changes":"Add Task"}</button>
+          <button onClick={onCancel} style={{ padding:"0.72rem 1rem",background:"transparent",border:"1.5px solid #2a3550",borderRadius:"11px",color:"#5a6a9a",cursor:"pointer",fontFamily:"'Syne',sans-serif",fontWeight:600 }}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Task Card ──────────────────────────────────────────────────────────────────
+function TaskCard({ task, onToggle, onEdit, onDelete }) {
+  const p = PC[task.priority];
+  const ov = isOverdue(task.dueDate, task.completed);
+  const [hov, setHov] = useState(false);
+  return (
+    <div onMouseEnter={()=>setHov(true)} onMouseLeave={()=>setHov(false)} style={{ background:hov?"#181f35":"#141926",border:`1.5px solid ${hov?"#3a4d7a":"#1e2d47"}`,borderRadius:"14px",padding:"1rem 1.1rem",transition:"all 0.18s",opacity:task.completed?0.62:1,transform:hov?"translateY(-1px)":"none",boxShadow:hov?"0 8px 28px rgba(0,0,0,0.35)":"none" }}>
+      <div style={{ display:"flex",gap:"0.8rem",alignItems:"flex-start" }}>
+        <button onClick={()=>onToggle(task.id)} style={{ width:22,height:22,borderRadius:6,border:`2px solid ${task.completed?p.bg:"#3a4d7a"}`,background:task.completed?p.bg:"transparent",cursor:"pointer",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",marginTop:2,transition:"all 0.18s" }}>
+          {task.completed&&<span style={{ color:"#fff",fontSize:11 }}>✓</span>}
+        </button>
+        <div style={{ flex:1,minWidth:0 }}>
+          <div style={{ display:"flex",alignItems:"center",gap:"0.45rem",flexWrap:"wrap",marginBottom:"0.2rem" }}>
+            <span style={{ fontSize:"0.93rem",fontWeight:700,color:task.completed?"#4e5e8a":"#dde4ff",textDecoration:task.completed?"line-through":"none",fontFamily:"'Syne',sans-serif" }}>{task.title}</span>
+            <span style={{ background:p.dim,color:p.text,border:`1px solid ${p.border}`,borderRadius:20,padding:"1px 7px",fontSize:"0.65rem",fontWeight:700,letterSpacing:"0.07em",textTransform:"uppercase",flexShrink:0 }}>{task.priority}</span>
+          </div>
+          {task.description&&<p style={{ color:"#4e6090",fontSize:"0.8rem",margin:"0.1rem 0 0.3rem",lineHeight:1.45 }}>{task.description}</p>}
+          <span style={{ fontSize:"0.72rem",color:ov?"#FF4757":"#2e3f62",fontWeight:ov?700:400 }}>{ov?"⚠ Overdue · ":"📅 "}{formatDate(task.dueDate)}</span>
+        </div>
+        <div style={{ display:"flex",gap:"0.3rem",flexShrink:0 }}>
+          <button onClick={()=>onEdit(task)} style={{ width:28,height:28,borderRadius:7,border:"1px solid #2a3550",background:"transparent",color:"#5a7ef7",cursor:"pointer",fontSize:"0.78rem",display:"flex",alignItems:"center",justifyContent:"center" }}>✏️</button>
+          <button onClick={()=>onDelete(task.id)} style={{ width:28,height:28,borderRadius:7,border:"1px solid #2a3550",background:"transparent",color:"#FF4757",cursor:"pointer",fontSize:"0.78rem",display:"flex",alignItems:"center",justifyContent:"center" }}>🗑</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── SCREEN 1 : Tasks ───────────────────────────────────────────────────────────
+function TasksScreen({ tasks, onToggle, onEdit, onDelete }) {
+  const [filter, setFilter] = useState("All");
+  const [pf, setPf]         = useState("All");
+  const [q, setQ]           = useState("");
+
+  const filtered = tasks.filter(t => {
+    if (filter==="Active"    && t.completed) return false;
+    if (filter==="Completed" && !t.completed) return false;
+    if (pf!=="All"           && t.priority!==pf) return false;
+    if (q && !t.title.toLowerCase().includes(q.toLowerCase()) && !t.description.toLowerCase().includes(q.toLowerCase())) return false;
+    return true;
+  });
+
+  const stats = {
+    total:   tasks.length,
+    done:    tasks.filter(t=>t.completed).length,
+    high:    tasks.filter(t=>t.priority==="High"&&!t.completed).length,
+    overdue: tasks.filter(t=>isOverdue(t.dueDate,t.completed)).length,
+  };
+
+  return (
+    <div style={{ padding:"1.25rem" }}>
+      {/* Stat cards */}
+      <div style={{ display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:"0.6rem",marginBottom:"1.2rem" }}>
+        {[{l:"Total",v:stats.total,c:"#7c9fff",i:"📋"},{l:"Done",v:stats.done,c:"#2ED573",i:"✅"},{l:"High",v:stats.high,c:"#FF4757",i:"🔴"},{l:"Overdue",v:stats.overdue,c:"#FFA502",i:"⚠️"}].map(s=>(
+          <div key={s.l} style={{ background:"#141926",border:"1.5px solid #1e2d47",borderRadius:"13px",padding:"0.7rem 0.4rem",textAlign:"center" }}>
+            <div style={{ fontSize:"0.95rem" }}>{s.i}</div>
+            <div style={{ fontFamily:"'Syne',sans-serif",fontSize:"1.3rem",fontWeight:800,color:s.c,lineHeight:1.1,marginTop:"0.1rem" }}>{s.v}</div>
+            <div style={{ fontSize:"0.58rem",color:"#2e3f62",fontWeight:700,letterSpacing:"0.06em",textTransform:"uppercase",marginTop:"0.1rem" }}>{s.l}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Search */}
+      <div style={{ position:"relative",marginBottom:"0.8rem" }}>
+        <span style={{ position:"absolute",left:"0.85rem",top:"50%",transform:"translateY(-50%)",color:"#2e3f62" }}>🔍</span>
+        <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search tasks…" style={{ ...iStyle,paddingLeft:"2.3rem",background:"#141926",border:"1.5px solid #1e2d47",borderRadius:"11px" }} />
+      </div>
+
+      {/* Filters */}
+      <div style={{ display:"flex",gap:"0.4rem",marginBottom:"0.8rem",flexWrap:"wrap" }}>
+        {["All","Active","Completed"].map(f=>(
+          <button key={f} onClick={()=>setFilter(f)} style={{ padding:"0.3rem 0.8rem",borderRadius:20,fontSize:"0.76rem",fontWeight:700,cursor:"pointer",border:filter===f?"none":"1.5px solid #1e2d47",background:filter===f?"linear-gradient(135deg,#4f6ef7,#7c3aed)":"transparent",color:filter===f?"#fff":"#3e5078",fontFamily:"'Syne',sans-serif" }}>{f}</button>
+        ))}
+        <div style={{ flex:1 }}/>
+        {["All",...PRIORITIES].map(p=>(
+          <button key={p} onClick={()=>setPf(p)} style={{ padding:"0.3rem 0.7rem",borderRadius:20,fontSize:"0.7rem",fontWeight:700,cursor:"pointer",border:pf===p?"none":"1.5px solid #1e2d47",background:pf===p?(p==="All"?"#2a3550":PC[p]?.dim):"transparent",color:pf===p?(p==="All"?"#c5ceff":PC[p]?.text):"#2e3f62" }}>{p==="All"?"All":p}</button>
+        ))}
+      </div>
+
+      {/* List */}
+      {filtered.length===0
+        ? <div style={{ textAlign:"center",padding:"2.5rem 1rem" }}>
+            <div style={{ fontSize:"2.5rem",marginBottom:"0.7rem" }}>📭</div>
+            <p style={{ fontFamily:"'Syne',sans-serif",color:"#2e3f62",fontWeight:700 }}>No tasks found</p>
+          </div>
+        : <div style={{ display:"flex",flexDirection:"column",gap:"0.55rem" }}>
+            {filtered.map(t=><TaskCard key={t.id} task={t} onToggle={onToggle} onEdit={onEdit} onDelete={onDelete} />)}
+          </div>
+      }
+      <div style={{ marginTop:"1.5rem",padding:"0.65rem 1rem",background:"#0d1120",border:"1px solid #1a2540",borderRadius:"10px",display:"flex",alignItems:"center",gap:"0.5rem" }}>
+        <span>🗄️</span>
+        <span style={{ fontSize:"0.7rem",color:"#1e2d47" }}><span style={{ color:"#4f6ef7",fontWeight:600 }}>SQLite</span> · {tasks.length} rows · tasks table · in-memory</span>
+      </div>
+    </div>
+  );
+}
+
+// ── SCREEN 2 : Analytics ───────────────────────────────────────────────────────
+function AnalyticsScreen({ tasks }) {
+  const total   = tasks.length;
+  const done    = tasks.filter(t=>t.completed).length;
+  const active  = total - done;
+  const pct     = total>0 ? Math.round((done/total)*100) : 0;
+  const overdue = tasks.filter(t=>isOverdue(t.dueDate,t.completed)).length;
+  const r       = 54;
+  const circ    = 2 * Math.PI * r;
+  const dash    = circ * (pct / 100);
+
+  const byPri = PRIORITIES.map(p=>({
+    label:p,
+    total:tasks.filter(t=>t.priority===p).length,
+    done: tasks.filter(t=>t.priority===p&&t.completed).length,
+  }));
+  const maxBar = Math.max(...byPri.map(b=>b.total), 1);
+  const recent = [...tasks].filter(t=>t.completed).sort((a,b)=>b.createdAt-a.createdAt).slice(0,4);
+
+  return (
+    <div style={{ padding:"1.25rem" }}>
+      {/* Progress ring */}
+      <div style={{ background:"linear-gradient(135deg,#111828,#0f1a2e)",border:"1.5px solid #1e2d47",borderRadius:"18px",padding:"1.5rem",marginBottom:"1rem",textAlign:"center" }}>
+        <p style={{ color:"#2e3f62",fontSize:"0.7rem",fontWeight:700,letterSpacing:"0.12em",textTransform:"uppercase",marginBottom:"1rem" }}>Overall Completion</p>
+        <div style={{ position:"relative",width:130,height:130,margin:"0 auto" }}>
+          <svg width="130" height="130" style={{ transform:"rotate(-90deg)" }}>
+            <defs>
+              <linearGradient id="g1" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#4f6ef7"/>
+                <stop offset="100%" stopColor="#a78bfa"/>
+              </linearGradient>
+            </defs>
+            <circle cx="65" cy="65" r={r} fill="none" stroke="#1e2d47" strokeWidth="11"/>
+            <circle cx="65" cy="65" r={r} fill="none" stroke="url(#g1)" strokeWidth="11"
+              strokeDasharray={`${dash} ${circ-dash}`} strokeLinecap="round"/>
+          </svg>
+          <div style={{ position:"absolute",inset:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center" }}>
+            <span style={{ fontFamily:"'Syne',sans-serif",fontSize:"2rem",fontWeight:800,background:"linear-gradient(135deg,#7c9fff,#a78bfa)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent" }}>{pct}%</span>
+            <span style={{ color:"#2e3f62",fontSize:"0.68rem",fontWeight:600 }}>complete</span>
+          </div>
+        </div>
+        <div style={{ display:"flex",justifyContent:"center",gap:"1.75rem",marginTop:"1.1rem" }}>
+          {[{l:"Total",v:total,c:"#7c9fff"},{l:"Active",v:active,c:"#FFA502"},{l:"Done",v:done,c:"#2ED573"},{l:"Overdue",v:overdue,c:"#FF4757"}].map(x=>(
+            <div key={x.l} style={{ textAlign:"center" }}>
+              <div style={{ fontFamily:"'Syne',sans-serif",fontSize:"1.25rem",fontWeight:800,color:x.c }}>{x.v}</div>
+              <div style={{ fontSize:"0.62rem",color:"#2e3f62",fontWeight:700,letterSpacing:"0.07em",textTransform:"uppercase" }}>{x.l}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Priority bars */}
+      <div style={{ background:"#141926",border:"1.5px solid #1e2d47",borderRadius:"16px",padding:"1.2rem",marginBottom:"1rem" }}>
+        <p style={{ color:"#3e5078",fontSize:"0.7rem",fontWeight:700,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:"0.9rem" }}>Tasks by Priority</p>
+        {byPri.map(b=>(
+          <div key={b.label} style={{ marginBottom:"0.9rem" }}>
+            <div style={{ display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"0.3rem" }}>
+              <div style={{ display:"flex",alignItems:"center",gap:"0.45rem" }}>
+                <span style={{ width:8,height:8,borderRadius:2,background:PC[b.label].bg,display:"inline-block" }}/>
+                <span style={{ color:"#c5ceff",fontSize:"0.83rem",fontWeight:600 }}>{b.label}</span>
+              </div>
+              <span style={{ color:"#2e3f62",fontSize:"0.75rem" }}>{b.done}/{b.total} done</span>
+            </div>
+            {/* Total bar */}
+            <div style={{ background:"#0d1120",borderRadius:5,height:7,overflow:"hidden",marginBottom:3 }}>
+              <div style={{ height:"100%",borderRadius:5,background:PC[b.label].bg,width:`${(b.total/maxBar)*100}%` }}/>
+            </div>
+            {/* Done bar */}
+            <div style={{ background:"#0d1120",borderRadius:5,height:4,overflow:"hidden" }}>
+              <div style={{ height:"100%",borderRadius:5,background:PC[b.label].bg+"99",width:b.total>0?`${(b.done/b.total)*100}%`:"0%" }}/>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Recent completions */}
+      <div style={{ background:"#141926",border:"1.5px solid #1e2d47",borderRadius:"16px",padding:"1.2rem" }}>
+        <p style={{ color:"#3e5078",fontSize:"0.7rem",fontWeight:700,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:"0.85rem" }}>Recently Completed</p>
+        {recent.length===0
+          ? <p style={{ color:"#1e2d47",fontSize:"0.83rem",textAlign:"center",padding:"0.5rem 0" }}>No completed tasks yet</p>
+          : recent.map((t,i)=>(
+            <div key={t.id} style={{ display:"flex",alignItems:"center",gap:"0.65rem",padding:"0.55rem 0",borderBottom:i<recent.length-1?"1px solid #1a2540":"none" }}>
+              <span style={{ fontSize:"0.95rem" }}>✅</span>
+              <div style={{ flex:1 }}>
+                <p style={{ color:"#5a6a8a",fontSize:"0.83rem",fontWeight:600,textDecoration:"line-through" }}>{t.title}</p>
+                <p style={{ color:"#1e2d47",fontSize:"0.7rem",marginTop:"0.1rem" }}>{formatDate(t.dueDate)}</p>
+              </div>
+              <span style={{ background:PC[t.priority].dim,color:PC[t.priority].text,border:`1px solid ${PC[t.priority].border}`,borderRadius:20,padding:"1px 7px",fontSize:"0.63rem",fontWeight:700,textTransform:"uppercase" }}>{t.priority}</span>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  );
+}
+
+// ── SCREEN 3 : Completed ───────────────────────────────────────────────────────
+function CompletedScreen({ tasks, onToggle, onDelete }) {
+  const done = [...tasks].filter(t=>t.completed).sort((a,b)=>b.createdAt-a.createdAt);
+  const [hov, setHov] = useState(null);
+  return (
+    <div style={{ padding:"1.25rem" }}>
+      {/* Banner */}
+      <div style={{ background:"linear-gradient(135deg,#0d2414,#0f1e2d)",border:"1.5px solid #1e3a2a",borderRadius:"16px",padding:"1.2rem 1.3rem",marginBottom:"1.2rem",display:"flex",alignItems:"center",gap:"1rem" }}>
+        <div style={{ width:50,height:50,borderRadius:14,background:"#2ED57322",border:"2px solid #2ED57355",display:"flex",alignItems:"center",justifyContent:"center",fontSize:"1.5rem",flexShrink:0 }}>🏆</div>
+        <div>
+          <p style={{ fontFamily:"'Syne',sans-serif",fontSize:"1.25rem",fontWeight:800,color:"#2ED573" }}>{done.length} Task{done.length!==1?"s":""} Completed</p>
+          <p style={{ color:"#1a5a38",fontSize:"0.78rem",marginTop:"0.1rem" }}>{done.length===0?"Complete tasks to see them here":"Great work! Keep the momentum going 💪"}</p>
+        </div>
+      </div>
+
+      {done.length===0
+        ? <div style={{ textAlign:"center",padding:"3rem 1rem" }}>
+            <div style={{ fontSize:"2.8rem",marginBottom:"0.8rem" }}>🎯</div>
+            <p style={{ fontFamily:"'Syne',sans-serif",color:"#2e3f62",fontWeight:700 }}>No completed tasks</p>
+            <p style={{ color:"#1e2d47",fontSize:"0.8rem",marginTop:"0.3rem" }}>Mark a task as done to see it here</p>
+          </div>
+        : <div style={{ display:"flex",flexDirection:"column",gap:"0.5rem" }}>
+            {done.map(t=>{
+              const p = PC[t.priority];
+              return (
+                <div key={t.id} onMouseEnter={()=>setHov(t.id)} onMouseLeave={()=>setHov(null)} style={{ background:hov===t.id?"#111f18":"#0f1c15",border:`1.5px solid ${hov===t.id?"#1e4a30":"#172e1f"}`,borderRadius:14,padding:"0.9rem 1rem",transition:"all 0.18s",transform:hov===t.id?"translateY(-1px)":"none",boxShadow:hov===t.id?"0 6px 20px rgba(0,0,0,0.3)":"none" }}>
+                  <div style={{ display:"flex",alignItems:"flex-start",gap:"0.7rem" }}>
+                    <div style={{ width:22,height:22,borderRadius:6,background:"#2ED573",border:"2px solid #2ED573",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,marginTop:2 }}>
+                      <span style={{ color:"#fff",fontSize:11 }}>✓</span>
+                    </div>
+                    <div style={{ flex:1,minWidth:0 }}>
+                      <div style={{ display:"flex",alignItems:"center",gap:"0.45rem",flexWrap:"wrap",marginBottom:"0.15rem" }}>
+                        <span style={{ fontSize:"0.9rem",fontWeight:700,color:"#3a5045",textDecoration:"line-through",fontFamily:"'Syne',sans-serif" }}>{t.title}</span>
+                        <span style={{ background:p.dim,color:p.text,border:`1px solid ${p.border}`,borderRadius:20,padding:"1px 7px",fontSize:"0.63rem",fontWeight:700,textTransform:"uppercase",flexShrink:0 }}>{t.priority}</span>
+                      </div>
+                      {t.description&&<p style={{ color:"#1e3a2a",fontSize:"0.78rem",lineHeight:1.4,margin:"0.1rem 0 0.25rem" }}>{t.description}</p>}
+                      <span style={{ fontSize:"0.7rem",color:"#1a3025" }}>📅 {formatDate(t.dueDate)}</span>
+                    </div>
+                    <div style={{ display:"flex",gap:"0.3rem",flexShrink:0 }}>
+                      <button onClick={()=>onToggle(t.id)} title="Mark incomplete" style={{ width:28,height:28,borderRadius:7,border:"1px solid #1e3a28",background:"transparent",color:"#2ED573",cursor:"pointer",fontSize:"0.8rem",display:"flex",alignItems:"center",justifyContent:"center" }}>↩</button>
+                      <button onClick={()=>onDelete(t.id)} title="Delete" style={{ width:28,height:28,borderRadius:7,border:"1px solid #1e3a28",background:"transparent",color:"#FF4757",cursor:"pointer",fontSize:"0.8rem",display:"flex",alignItems:"center",justifyContent:"center" }}>🗑</button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+      }
+    </div>
+  );
+}
+
+// ── Root ───────────────────────────────────────────────────────────────────────
+export default function App() {
+  const [tasks, setTasks]       = useState(SEED);
+  const [screen, setScreen]     = useState("tasks");
+  const [showAdd, setShowAdd]   = useState(false);
+  const [editTask, setEditTask] = useState(null);
+  const [delId, setDelId]       = useState(null);
+
+  const dbInsert = d => setTasks(p=>[{ ...d, id:genId(), completed:false, createdAt:Date.now() }, ...p]);
+  const dbUpdate = (id,d) => setTasks(p=>p.map(t=>t.id===id?{...t,...d}:t));
+  const dbDelete = id => setTasks(p=>p.filter(t=>t.id!==id));
+  const dbToggle = id => setTasks(p=>p.map(t=>t.id===id?{...t,completed:!t.completed}:t));
+
+  const NAV = [
+    { id:"tasks",     label:"Tasks",     icon:"📋" },
+    { id:"analytics", label:"Analytics", icon:"📊" },
+    { id:"completed", label:"Completed", icon:"✅" },
+  ];
+
+  return (
+    <>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500;600&display=swap');
+        *{box-sizing:border-box;margin:0;padding:0}
+        body{background:#0a0f1c}
+        ::-webkit-scrollbar{width:5px}
+        ::-webkit-scrollbar-track{background:#0d1120}
+        ::-webkit-scrollbar-thumb{background:#2a3550;border-radius:3px}
+        input[type=date]::-webkit-calendar-picker-indicator{filter:invert(0.4);cursor:pointer}
+        select option{background:#0d1120;color:#e8eaf6}
+      `}</style>
+
+      <div style={{ minHeight:"100vh",background:"#0a0f1c",fontFamily:"'DM Sans',sans-serif",color:"#e8eaf6",display:"flex",flexDirection:"column",maxWidth:700,margin:"0 auto" }}>
+
+        {/* Header */}
+        <div style={{ background:"#0d1325",borderBottom:"1px solid #1a2540",padding:"0.95rem 1.4rem",position:"sticky",top:0,zIndex:50,display:"flex",alignItems:"center",justifyContent:"space-between" }}>
+          <div>
+            <h1 style={{ fontFamily:"'Syne',sans-serif",fontWeight:800,fontSize:"1.35rem",background:"linear-gradient(135deg,#7c9fff,#a78bfa)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent" }}>TaskFlow</h1>
+            <p style={{ color:"#1e2d47",fontSize:"0.65rem",marginTop:"1px" }}>React Native + SQLite</p>
+          </div>
+          <div style={{ display:"flex",alignItems:"center",gap:"0.55rem" }}>
+            <div style={{ background:"#141926",border:"1px solid #1e2d47",borderRadius:"8px",padding:"0.32rem 0.65rem",fontSize:"0.7rem",color:"#2e3f62" }}>
+              <span style={{ color:"#4f6ef7",fontWeight:600 }}>🗄 </span>{tasks.length} rows
+            </div>
+            {screen==="tasks"&&(
+              <button onClick={()=>setShowAdd(true)} style={{ background:"linear-gradient(135deg,#4f6ef7,#7c3aed)",border:"none",borderRadius:"10px",color:"#fff",padding:"0.48rem 0.95rem",fontSize:"0.82rem",fontWeight:700,cursor:"pointer",fontFamily:"'Syne',sans-serif",boxShadow:"0 4px 14px rgba(79,110,247,0.35)" }}>+ Add</button>
+            )}
+          </div>
+        </div>
+
+        {/* Content */}
+        <div style={{ flex:1,overflowY:"auto",paddingBottom:"76px" }}>
+          {screen==="tasks"     && <TasksScreen     tasks={tasks} onToggle={dbToggle} onEdit={setEditTask} onDelete={setDelId} />}
+          {screen==="analytics" && <AnalyticsScreen tasks={tasks} />}
+          {screen==="completed" && <CompletedScreen tasks={tasks} onToggle={dbToggle} onDelete={setDelId} />}
+        </div>
+
+        {/* Bottom Tab Bar */}
+        <div style={{ position:"fixed",bottom:0,left:"50%",transform:"translateX(-50%)",width:"100%",maxWidth:700,background:"#0d1325",borderTop:"1px solid #1a2540",display:"flex",zIndex:50 }}>
+          {NAV.map(n=>{
+            const active = screen===n.id;
+            return (
+              <button key={n.id} onClick={()=>setScreen(n.id)} style={{ flex:1,background:"transparent",border:"none",cursor:"pointer",padding:"0.65rem 0.5rem 0.8rem",display:"flex",flexDirection:"column",alignItems:"center",gap:"0.18rem",transition:"all 0.15s" }}>
+                <span style={{ fontSize:"1.2rem",filter:active?"none":"grayscale(0.7) opacity(0.45)",transition:"filter 0.15s" }}>{n.icon}</span>
+                <span style={{ fontSize:"0.6rem",fontWeight:700,letterSpacing:"0.07em",textTransform:"uppercase",color:active?"#7c9fff":"#1e2d47",fontFamily:"'Syne',sans-serif" }}>{n.label}</span>
+                {active&&<div style={{ width:16,height:2.5,background:"linear-gradient(90deg,#4f6ef7,#a78bfa)",borderRadius:2 }}/>}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <Modal open={showAdd} onClose={()=>setShowAdd(false)}>
+        <TaskForm onSave={d=>{dbInsert(d);setShowAdd(false);}} onCancel={()=>setShowAdd(false)} />
+      </Modal>
+      <Modal open={!!editTask} onClose={()=>setEditTask(null)}>
+        {editTask&&<TaskForm initial={editTask} onSave={d=>{dbUpdate(editTask.id,d);setEditTask(null);}} onCancel={()=>setEditTask(null)} />}
+      </Modal>
+      <Modal open={!!delId} onClose={()=>setDelId(null)}>
+        <div style={{ textAlign:"center" }}>
+          <div style={{ fontSize:"2.3rem",marginBottom:"0.85rem" }}>🗑️</div>
+          <h3 style={{ fontFamily:"'Syne',sans-serif",color:"#dde4ff",marginBottom:"0.4rem",fontSize:"1.1rem" }}>Delete Task?</h3>
+          <p style={{ color:"#3e5078",fontSize:"0.85rem",marginBottom:"1.3rem" }}>This record will be permanently removed from the SQLite database.</p>
+          <div style={{ display:"flex",gap:"0.6rem" }}>
+            <button onClick={()=>{dbDelete(delId);setDelId(null);}} style={{ flex:1,background:"#FF4757",border:"none",borderRadius:"10px",color:"#fff",padding:"0.68rem",fontWeight:700,cursor:"pointer",fontFamily:"'Syne',sans-serif" }}>Delete</button>
+            <button onClick={()=>setDelId(null)} style={{ flex:1,background:"transparent",border:"1.5px solid #2a3550",borderRadius:"10px",color:"#5a6a9a",padding:"0.68rem",fontWeight:600,cursor:"pointer",fontFamily:"'Syne',sans-serif" }}>Cancel</button>
+          </div>
+        </div>
+      </Modal>
+    </>
+  );
+}
